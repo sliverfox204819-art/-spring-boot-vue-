@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>教师工作台 - 智慧教务平台</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body { font-family: '微软雅黑', sans-serif; background-color: #f4f7f6; margin: 0; display: flex; height: 100vh; overflow: hidden;}
+        .sidebar { width: 220px; background-color: #2c3e50; color: white; padding-top: 20px; display: flex; flex-direction: column; }
+        .sidebar h2 { text-align: center; font-size: 20px; margin-bottom: 30px; color: #f1c40f; }
+        .menu-item { padding: 15px 20px; cursor: pointer; transition: 0.3s; font-size: 16px; border-left: 5px solid transparent; }
+        .menu-item:hover { background-color: #34495e; }
+        .menu-item.active { background-color: #f1c40f; border-left-color: #fff; color: #333; font-weight: bold;}
+        .content { flex: 1; padding: 20px; overflow-y: auto; box-sizing: border-box;}
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        h2.page-header { border-bottom: 2px solid #f1c40f; padding-bottom: 10px; margin-top: 0; color: #2c3e50;}
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; background-color: #fff; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: center; }
+        th { background-color: #2c3e50; color: white; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+
+        input, select { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;}
+        .btn { padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; color: white; transition: 0.2s; font-weight: bold;}
+        .btn:hover { opacity: 0.8; }
+        .grid-layout { display: flex; gap: 20px; } .grid-item { flex: 1; }
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: flex; justify-content: center; align-items: center; z-index: 1000; }
+        .modal-box { background: white; padding: 25px; border-radius: 10px; width: 600px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+        .chart-container { height: 350px; width: 100%; margin-top: 15px; }
+    </style>
+</head>
+<body>
+<div id="app" style="display: flex; width: 100%;">
+
+    <div class="sidebar">
+        <h2>👨‍🏫 教师工作台</h2>
+        <div class="menu-item" :class="{ active: activeMenu === 'profile' }" @click="switchMenu('profile')">👤 个人信息管理</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'score' }" @click="switchMenu('score')">📝 班级成绩录入</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'students' }" @click="switchMenu('students')">👥 我的学生档案</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'analysis' }" @click="switchMenu('analysis')">📈 统考排名与预测</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'contacts' }" @click="switchMenu('contacts')">📒 教师通讯录</div>
+        <div style="flex: 1;"></div>
+        <div class="menu-item" @click="logout" style="border-top: 1px solid #34495e; color: #ecf0f1;">🚪 退出登录</div>
+    </div>
+
+    <div v-if="showPredictModal" class="modal-overlay" @click.self="showPredictModal = false">
+        <div class="modal-box">
+            <h3 style="margin-top: 0; color: #8e44ad;">🚀 AI 成绩预测：{{ currentPredictStudentName }}</h3>
+            <p style="color: #7f8c8d; font-size: 13px;">(注：缺考将作为 0 分处理趋势走向)</p>
+            <div id="predictChart" class="chart-container"></div>
+            <button class="btn" style="background-color: #95a5a6; width: 100%; margin-top: 15px;" @click="showPredictModal = false">关闭</button>
+        </div>
+    </div>
+    <div v-if="showHistoryModal" class="modal-overlay" @click.self="showHistoryModal = false">
+        <div class="modal-box" style="width: 800px; max-height: 80vh; overflow-y: auto;">
+            <h3 style="margin-top: 0; color: #2980b9;">📚 历史成绩单：{{ currentHistoryStudentName }}</h3>
+            <table>
+                <tr><th>考试名称</th><th>课程</th><th>得分</th></tr>
+                <tr v-for="sc in currentHistoryScores" :key="sc.id">
+                    <td>{{ getExamName(sc.examId) }}</td>
+                    <td>{{ getCourseName(sc.courseId) }}</td>
+                    <td>
+                        <strong v-if="sc.scoreValue === -1" style="color: #c0392b;">🚫 缺考 (0分)</strong>
+                        <strong v-else :style="{ color: sc.scoreValue >= 60 ? '#27ae60' : '#e74c3c' }">{{ sc.scoreValue }} 分</strong>
+                    </td>
+                </tr>
+            </table>
+            <button class="btn" style="background-color: #95a5a6; width: 100%; margin-top: 15px;" @click="showHistoryModal = false">关闭</button>
+        </div>
+    </div>
+
+    <div class="content">
+
+        <div v-if="activeMenu === 'score'" class="card">
+            <h2 class="page-header">📝 统考成绩严密录入台</h2>
+            <div style="background-color: #ecf0f1; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                <div class="grid-layout">
+                    <div class="grid-item">
+                        <label style="font-weight: bold;">🏫 1. 选择我的授课：</label>
+                        <select v-model="entryScheduleId">
+                            <option value="">-- 请选择 --</option>
+                            <option v-for="sch in mySchedules" :value="sch.id">
+                                {{ getGradeNameByClass(sch.classId) }}{{ getClassName(sch.classId) }} - {{ getCourseName(sch.courseId) }}
+                            </option>
+                        </select>
+                    </div>
+                    <div class="grid-item">
+                        <label style="font-weight: bold;">🎯 2. 选择对应考试：</label>
+                        <select v-model="entryExamId" :disabled="!entryScheduleId">
+                            <option value="">-- {{ entryScheduleId ? '请选择' : '请先选择授课' }} --</option>
+                            <option v-for="e in availableEntryExams" :value="e.id">{{ e.name }}</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="entryExamId && entryScheduleId">
+                <div style="background-color: #fef9e7; border-left: 4px solid #f39c12; padding: 10px; margin-bottom: 15px;">
+                    <span style="font-size: 16px; color: #d35400;">
+                        <strong>📏 本科满分机制判定：</strong>当前选中科目 <strong>{{ currentLimitCourseName }}</strong> 的卷面满分为 <strong>{{ currentMaxScoreLimit }}</strong> 分。系统已开启防呆拦截机制。
+                        <br><span style="font-size: 13px; color: #7f8c8d;">(💡 注：系统已自动为您剔除未选择该门课的高中走班学生！)</span>
+                    </span>
+                </div>
+
+                <h3 style="border-left: 4px solid #f1c40f; padding-left: 10px;">👥 有效选科学生录入名单</h3>
+                <table>
+                    <tr><th>学号</th><th>姓名</th><th>当前记录状态</th><th>录入新分数</th><th>操作指令</th></tr>
+                    <tr v-for="stu in entryStudents" :key="stu.id">
+                        <td>{{ stu.username }}</td>
+                        <td><strong>{{ stu.realName }}</strong></td>
+                        <td>
+                            <span v-if="getExistingScore(stu.id) === -1" style="color: #c0392b; font-weight: bold; background: #fadbd8; padding: 2px 6px; border-radius: 4px;">🚫 已缺考</span>
+                            <span v-else style="color: #e74c3c; font-weight: bold;">{{ getExistingScore(stu.id) === '未录入' ? '未录入' : getExistingScore(stu.id) + ' 分' }}</span>
+                        </td>
+                        <td><input type="number" v-model="stu.tempScore" :placeholder="`满分 ${currentMaxScoreLimit} 分`" style="width: 120px; margin: 0;"></td>
+                        <td style="display: flex; gap: 5px; justify-content: center;">
+                            <button class="btn" style="background-color: #3498db;" @click="submitSingleScore(stu, false)">💾 提交分数</button>
+                            <button class="btn" style="background-color: #e74c3c;" @click="submitSingleScore(stu, true)">🚫 设为缺考</button>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+
+        <div v-if="activeMenu === 'analysis'" class="card">
+            <h2 class="page-header">📈 统考多维排名与 AI 预测视图</h2>
+            <div style="background-color: #fff3e0; padding: 15px; border-radius: 8px; margin-bottom: 20px; display: flex; gap: 15px;">
+                <select v-model="analysisScheduleId" style="flex: 1;">
+                    <option value="">1. 选择分析科目</option>
+                    <option v-for="sch in mySchedules" :value="sch.id">{{ getGradeNameByClass(sch.classId) }}{{ getClassName(sch.classId) }} - {{ getCourseName(sch.courseId) }}</option>
+                </select>
+                <select v-model="analysisExamId" style="flex: 1;" :disabled="!analysisScheduleId">
+                    <option value="">2. 选择基准考试</option>
+                    <option v-for="e in availableAnalysisExams" :value="e.id">{{ e.name }}</option>
+                </select>
+                <button class="btn" style="background-color: #e67e22; width: 120px; margin: 0;" @click="generateAnalysis">🚀 生成深度分析</button>
+            </div>
+
+            <table v-if="analysisData.length > 0">
+                <tr><th>姓名</th><th>本学科得分</th><th>🎯 班内名次</th><th>🏆 年级名次</th><th>智能预判</th><th>操作</th></tr>
+                <tr v-for="row in analysisData" :key="row.studentId">
+                    <td><strong>{{ row.studentName }}</strong></td>
+                    <td>
+                        <strong v-if="row.score === -1" style="color: #c0392b;">🚫 缺考 (0分)</strong>
+                        <strong v-else style="color: #27ae60; font-size: 16px;">{{ row.score }}</strong>
+                    </td>
+                    <td><span style="background-color: #3498db; color: white; padding: 3px 10px; border-radius: 12px; font-weight: bold;">第 {{ row.classRank }} 名</span></td>
+                    <td><span style="background-color: #e74c3c; color: white; padding: 3px 10px; border-radius: 12px; font-weight: bold;">第 {{ row.gradeTotalRank }} 名</span></td>
+                    <td style="font-size: 13px; color: #7f8c8d;">{{ row.predictionText }}</td>
+                    <td><button class="btn" style="background-color: #9b59b6;" @click="openPredictModal(row.studentId, row.studentName)">🔮 趋势大屏</button></td>
+                </tr>
+            </table>
+        </div>
+
+        <div v-if="activeMenu === 'profile'" class="card" style="max-width: 500px; margin: 0 auto;">
+            <h2 class="page-header">👤 个人信息管理</h2>
+            <label>登录账号 (不可修改):</label><input type="text" v-model="myInfo.username" disabled style="background-color: #eee;">
+            <label>真实姓名:</label><input type="text" v-model="myInfo.realName">
+            <label>联系手机号:</label><input type="text" v-model="myInfo.phone">
+            <label>登录密码:</label><input type="password" v-model="myInfo.password" placeholder="如需修改请在此输入新密码">
+            <button class="btn" style="background-color: #27ae60; width: 100%; margin-top: 15px;" @click="saveMyInfo">💾 保存个人信息</button>
+        </div>
+
+        <div v-if="activeMenu === 'students'" class="card">
+            <h2 class="page-header">👥 我的学生档案</h2>
+            <select v-model="infoClassId" style="width: 300px;"><option value="">-- 筛选我教的班级 --</option><option v-for="cId in myUniqueClassIds" :value="cId">{{ getGradeNameByClass(cId) }}{{ getClassName(cId) }}</option></select>
+            <table v-if="infoClassId">
+                <tr><th>学号</th><th>姓名</th><th>操作</th></tr>
+                <tr v-for="stu in infoStudents" :key="stu.id">
+                    <td>{{ stu.username }}</td><td><strong>{{ stu.realName }}</strong></td>
+                    <td><button class="btn" style="background-color: #8e44ad;" @click="openHistory(stu)">📊 查看历史成绩</button></td>
+                </tr>
+            </table>
+        </div>
+
+        <div v-if="activeMenu === 'contacts'" class="card">
+            <h2 class="page-header">📒 全校教师通讯录</h2>
+            <table>
+                <tr><th>姓名</th><th>联系电话</th></tr>
+                <tr v-for="tea in colleagues" :key="tea.id">
+                    <td><strong style="color: #2c3e50;">{{ tea.realName }}</strong></td>
+                    <td style="font-size: 18px; color: #16a085;">{{ tea.phone || '未填写' }}</td>
+                </tr>
+            </table>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    const { createApp, ref, computed, onMounted, nextTick } = Vue;
+
+    createApp({
+        setup() {
+            const activeMenu = ref('score');
+            const myUsername = localStorage.getItem('teacherUsername');
+            const myInfo = ref({});
+
+            const teacherList = ref([]); const studentList = ref([]); const gradeList = ref([]);
+            const classList = ref([]); const courseList = ref([]); const examList = ref([]);
+            const scheduleList = ref([]); const scoreList = ref([]);
+
+            const entryExamId = ref('');
+            const entryScheduleId = ref('');
+            const entryStudents = ref([]);
+
+            const infoClassId = ref('');
+            const infoStudents = computed(() => studentList.value.filter(s => s.classId === infoClassId.value));
+            const showHistoryModal = ref(false); const currentHistoryStudentName = ref(''); const currentHistoryScores = ref([]);
+
+            const analysisExamId = ref(''); const analysisScheduleId = ref(''); const analysisData = ref([]);
+            const showPredictModal = ref(false); const currentPredictStudentName = ref('');
+
+            const loadAllData = async () => {
+                if(!myUsername) { alert('请先登录！'); window.location.href='/login.html'; return; }
+                const infoRes = await fetch('/teacher/myInfo?username=' + myUsername);
+                myInfo.value = await infoRes.json();
+
+                fetch('/teachers').then(r=>r.json()).then(d=>teacherList.value = d);
+                fetch('/students').then(r=>r.json()).then(d=>studentList.value = d);
+                fetch('/grades').then(r=>r.json()).then(d=>gradeList.value = d);
+                fetch('/classes').then(r=>r.json()).then(d=>classList.value = d);
+                fetch('/courses').then(r=>r.json()).then(d=>courseList.value = d);
+                fetch('/exams').then(r=>r.json()).then(d=>examList.value = d);
+                fetch('/schedules').then(r=>r.json()).then(d=>scheduleList.value = d);
+                fetch('/scores').then(r=>r.json()).then(d=>scoreList.value = d);
+            };
+
+            onMounted(() => { loadAllData(); });
+
+            const getGradeName = (id) => { const g = gradeList.value.find(i => i.id === id); return g ? g.name : ''; };
+            const getClassName = (id) => { const c = classList.value.find(i => i.id === id); return c ? c.name : ''; };
+            const getGradeNameByClass = (classId) => { const c = classList.value.find(i => i.id === classId); return c ? getGradeName(c.gradeId) : ''; };
+            const getCourseName = (id) => { const c = courseList.value.find(i => i.id === id); return c ? c.name : ''; };
+            const getExamName = (id) => { const e = examList.value.find(i => i.id === id); return e ? e.name : ''; };
+
+            const mySchedules = computed(() => scheduleList.value.filter(s => s.teacherId === myInfo.value.id));
+            const myUniqueClassIds = computed(() => [...new Set(mySchedules.value.map(s => s.classId))]);
+            const colleagues = computed(() => teacherList.value.filter(t => t.id !== myInfo.value.id));
+
+            const getMaxScore = (gradeName, courseName) => {
+                if (gradeName.includes('初')) {
+                    if (['语文', '数学', '英语'].includes(courseName)) return 120;
+                    if (['物理', '化学', '体育'].includes(courseName)) return 100;
+                    if (['历史', '道德与法治', '政治'].includes(courseName)) return 90;
+                    if (['地理', '生物'].includes(courseName)) return 80;
+                } else if (gradeName.includes('高')) {
+                    if (['语文', '数学', '英语'].includes(courseName)) return 150;
+                    if (['物理', '历史', '政治', '地理', '化学', '生物'].includes(courseName)) return 100;
+                }
+                return 100;
+            };
+
+            const currentLimitCourseName = computed(() => {
+                if(!entryScheduleId.value) return '';
+                const sch = scheduleList.value.find(s => s.id === entryScheduleId.value);
+                return sch ? getCourseName(sch.courseId) : '';
+            });
+
+            const currentMaxScoreLimit = computed(() => {
+                if(!entryScheduleId.value) return 100;
+                const sch = scheduleList.value.find(s => s.id === entryScheduleId.value);
+                return sch ? getMaxScore(getGradeNameByClass(sch.classId), getCourseName(sch.courseId)) : 100;
+            });
+
+            // 【完全修复】：根据选择的授课（班级），动态过滤出该年级的考试（用于录入）
+            const availableEntryExams = computed(() => {
+                if (!entryScheduleId.value) return [];
+                const sch = scheduleList.value.find(s => s.id === entryScheduleId.value);
+                if (!sch) return [];
+                const cls = classList.value.find(c => c.id === sch.classId);
+                if (!cls) return [];
+                return examList.value.filter(e => e.gradeId === cls.gradeId);
+            });
+
+            // 【完全修复】：根据选择的授课（班级），动态过滤出该年级的考试（用于分析）
+            const availableAnalysisExams = computed(() => {
+                if (!analysisScheduleId.value) return [];
+                const sch = scheduleList.value.find(s => s.id === analysisScheduleId.value);
+                if (!sch) return [];
+                const cls = classList.value.find(c => c.id === sch.classId);
+                if (!cls) return [];
+                return examList.value.filter(e => e.gradeId === cls.gradeId);
+            });
+
+            // 监听排课：自动剔除未选科的高中生，并强制清空考试ID防止错乱
+            Vue.watch(entryScheduleId, (newSchId) => {
+                entryExamId.value = '';
+                if(newSchId) {
+                    const sch = scheduleList.value.find(s => s.id === newSchId);
+                    if(!sch) return;
+                    const isHighSchool = getGradeNameByClass(sch.classId).includes('高');
+                    const courseName = getCourseName(sch.courseId);
+
+                    entryStudents.value = studentList.value.filter(s => {
+                        if (s.classId !== sch.classId) return false;
+                        if (!isHighSchool) return true; // 初中：全班都学
+                        if (['语文', '数学', '英语', '体育'].includes(courseName)) return true;
+                        if (s.selectedCourses && s.selectedCourses.split(',').includes(sch.courseId.toString())) {
+                            return true;
+                        }
+                        return false;
+                    }).map(s => ({...s, tempScore: ''}));
+                } else {
+                    entryStudents.value = [];
+                }
+            });
+
+            // 监听分析科目的切换，强制清空上一次的数据
+            Vue.watch(analysisScheduleId, () => {
+                analysisExamId.value = '';
+                analysisData.value = [];
+            });
+
+            const getExistingScore = (studentId) => {
+                if(!entryExamId.value || !entryScheduleId.value) return '-';
+                const sch = scheduleList.value.find(s => s.id === entryScheduleId.value);
+                if(!sch) return '-';
+                const sc = scoreList.value.find(s => s.studentId === studentId && s.examId === entryExamId.value && s.courseId === sch.courseId);
+                if (!sc) return '未录入';
+                return sc.scoreValue === -1 ? -1 : sc.scoreValue;
+            };
+
+            const submitSingleScore = (stu, isAbsent) => {
+                let finalScore = 0;
+                if (isAbsent) {
+                    finalScore = -1;
+                } else {
+                    if(stu.tempScore === '' || stu.tempScore === null) { alert('请填写分数！'); return; }
+                    finalScore = parseFloat(stu.tempScore);
+                    if (finalScore < 0) { alert('分数不能为负数！如果缺考请点击[设为缺考]按钮！'); return; }
+
+                    if (finalScore > currentMaxScoreLimit.value) {
+                        alert(`❌ 违规越界！【${currentLimitCourseName.value}】科目的国家规定卷面满分是 ${currentMaxScoreLimit.value} 分！你给的 ${finalScore} 分不合理！`);
+                        return;
+                    }
+                }
+
+                const sch = scheduleList.value.find(s => s.id === entryScheduleId.value);
+                const payload = { studentId: stu.id, courseId: sch.courseId, examId: entryExamId.value, scoreValue: finalScore };
+
+                fetch('/addScore', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) })
+                    .then(r=>r.text()).then(res=>{
+                    alert(res); stu.tempScore = '';
+                    fetch('/scores').then(r=>r.json()).then(d=>scoreList.value = d);
+                });
+            };
+
+            const generateAnalysis = () => {
+                if(!analysisExamId.value || !analysisScheduleId.value) return;
+                const sch = scheduleList.value.find(s => s.id === analysisScheduleId.value);
+                if(!sch) return;
+
+                const isHighSchool = getGradeNameByClass(sch.classId).includes('高');
+                const courseName = getCourseName(sch.courseId);
+                const classStus = studentList.value.filter(s => {
+                    if(s.classId !== sch.classId) return false;
+                    if(!isHighSchool) return true;
+                    if(['语文', '数学', '英语', '体育'].includes(courseName)) return true;
+                    return s.selectedCourses && s.selectedCourses.split(',').includes(sch.courseId.toString());
+                });
+
+                if(classStus.length === 0) { alert('该班级没有人修读该科目！'); return; }
+                const gradeStuIds = studentList.value.filter(s => s.gradeId === classStus[0].gradeId).map(s=>s.id);
+
+                let gradeTotals = {};
+                scoreList.value.forEach(sc => {
+                    if(sc.examId === analysisExamId.value && gradeStuIds.includes(sc.studentId)) {
+                        const val = sc.scoreValue === -1 ? 0 : sc.scoreValue;
+                        gradeTotals[sc.studentId] = (gradeTotals[sc.studentId] || 0) + val;
+                    }
+                });
+                const sortedGradeTotals = Object.keys(gradeTotals).map(id => ({ id: parseInt(id), total: gradeTotals[id] })).sort((a,b) => b.total - a.total);
+                const getGradeRank = (sId) => { const idx = sortedGradeTotals.findIndex(x => x.id === sId); return idx === -1 ? '-' : (idx + 1); };
+
+                const classSubScores = scoreList.value.filter(sc => sc.examId === analysisExamId.value && sc.courseId === sch.courseId && classStus.some(s=>s.id === sc.studentId))
+                    .sort((a,b) => (b.scoreValue===-1?0:b.scoreValue) - (a.scoreValue===-1?0:a.scoreValue));
+                const getClassRank = (sId) => { const idx = classSubScores.findIndex(x => x.studentId === sId); return idx === -1 ? '-' : (idx + 1); };
+
+                analysisData.value = classStus.map(stu => {
+                    const myScObj = classSubScores.find(sc => sc.studentId === stu.id);
+                    const myScore = myScObj ? myScObj.scoreValue : '缺考';
+
+                    let predText = "需至少2次记录";
+                    const history = scoreList.value.filter(sc => sc.studentId === stu.id && sc.courseId === sch.courseId).sort((a,b) => a.examId - b.examId);
+                    if(history.length > 1) {
+                        let totalDelta = 0;
+                        for(let i=1; i<history.length; i++) {
+                            const valCur = history[i].scoreValue === -1 ? 0 : history[i].scoreValue;
+                            const valPrev = history[i-1].scoreValue === -1 ? 0 : history[i-1].scoreValue;
+                            totalDelta += (valCur - valPrev);
+                        }
+                        const nextScore = Math.min(currentMaxScoreLimit.value, Math.max(0, (history[history.length-1].scoreValue===-1?0:history[history.length-1].scoreValue) + (totalDelta / (history.length - 1))));
+                        predText = `预测: ${nextScore.toFixed(1)} ${totalDelta > 0 ? '📈 上升' : '📉 风险'}`;
+                    }
+
+                    return { studentId: stu.id, studentName: stu.realName, score: myScore, classRank: getClassRank(stu.id), gradeTotalRank: getGradeRank(stu.id), predictionText: predText };
+                });
+            };
+
+            const openPredictModal = (studentId, studentName) => {
+                currentPredictStudentName.value = studentName;
+                showPredictModal.value = true;
+                nextTick(() => {
+                    const sch = scheduleList.value.find(s => s.id === analysisScheduleId.value);
+                    const history = scoreList.value.filter(sc => sc.studentId === studentId && sc.courseId === sch.courseId).sort((a,b) => a.examId - b.examId);
+                    let xData = history.map(h => getExamName(h.examId));
+                    let yData = history.map(h => h.scoreValue === -1 ? 0 : h.scoreValue);
+
+                    if(history.length > 1) {
+                        xData.push('🔮 AI 预测下次得分');
+                        let totalDelta = 0;
+                        for(let i=1; i<history.length; i++) {
+                            const valCur = history[i].scoreValue === -1 ? 0 : history[i].scoreValue;
+                            const valPrev = history[i-1].scoreValue === -1 ? 0 : history[i-1].scoreValue;
+                            totalDelta += (valCur - valPrev);
+                        }
+                        let nextScore = (history[history.length-1].scoreValue===-1?0:history[history.length-1].scoreValue) + (totalDelta / (history.length - 1));
+                        nextScore = Math.min(currentMaxScoreLimit.value, Math.max(0, nextScore));
+                        yData.push(nextScore.toFixed(1));
+                    }
+                    const chart = echarts.init(document.getElementById('predictChart'));
+                    chart.setOption({
+                        tooltip: { trigger: 'axis' }, xAxis: { type: 'category', data: xData, axisLabel: { interval: 0 } }, yAxis: { type: 'value', min: 0 },
+                        series: [{ data: yData, type: 'line', smooth: true, symbolSize: 10, label: { show: true, position: 'top', fontSize: 14, fontWeight: 'bold' }, itemStyle: { color: '#8e44ad' }, lineStyle: { width: 4 } }]
+                    });
+                });
+            };
+
+            const openHistory = (stu) => { currentHistoryStudentName.value = stu.realName; currentHistoryScores.value = scoreList.value.filter(s => s.studentId === stu.id).sort((a,b) => a.examId - b.examId); showHistoryModal.value = true; };
+            const switchMenu = (m) => { activeMenu.value = m; };
+            const saveMyInfo = () => { fetch('/teacher/updateInfo', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(myInfo.value) }).then(r=>r.text()).then(res=>{ alert(res); loadAllData(); }); };
+            const logout = () => { localStorage.removeItem('teacherUsername'); window.location.href = '/login.html'; };
+
+            return {
+                activeMenu, myInfo, colleagues, examList, mySchedules, myUniqueClassIds,
+                entryExamId, entryScheduleId, entryStudents, infoClassId, infoStudents,
+                showHistoryModal, currentHistoryStudentName, currentHistoryScores,
+                analysisExamId, analysisScheduleId, analysisData, showPredictModal,
+                currentPredictStudentName, currentLimitCourseName, currentMaxScoreLimit,
+
+                /* 【核心修复位置】: 这两行必须在 return 里暴露，前端的 select 框才能拿到数据！ */
+                availableEntryExams,
+                availableAnalysisExams,
+
+                getGradeNameByClass, getClassName, getCourseName, getExamName, getExistingScore,
+                switchMenu, logout, saveMyInfo, submitSingleScore, openHistory, generateAnalysis, openPredictModal
+            }
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>

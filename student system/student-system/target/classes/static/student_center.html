@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>我的个人中心 - 智慧学情分析大屏</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body { font-family: '微软雅黑', sans-serif; background-color: #f4f7f6; margin: 0; display: flex; height: 100vh; overflow: hidden;}
+        .sidebar { width: 220px; background-color: #2980b9; color: white; padding-top: 20px; display: flex; flex-direction: column; }
+        .sidebar h2 { text-align: center; font-size: 20px; margin-bottom: 30px; color: #ecf0f1; }
+        .menu-item { padding: 15px 20px; cursor: pointer; transition: 0.3s; font-size: 16px; border-left: 5px solid transparent; }
+        .menu-item:hover { background-color: #3498db; }
+        .menu-item.active { background-color: #ecf0f1; border-left-color: #f1c40f; color: #2980b9; font-weight: bold;}
+        .content { flex: 1; padding: 20px; overflow-y: auto; box-sizing: border-box;}
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        h2.page-header { border-bottom: 3px solid #3498db; padding-bottom: 10px; margin-top: 0; color: #2c3e50;}
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; background-color: #fff; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: center; }
+        th { background-color: #2980b9; color: white; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+
+        input, select { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;}
+        .btn { padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; color: white; transition: 0.2s; font-weight: bold;}
+        .btn:hover { opacity: 0.8; }
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: flex; justify-content: center; align-items: center; z-index: 1000; }
+        .modal-box { background: white; padding: 25px; border-radius: 10px; width: 600px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+        .chart-container { height: 350px; width: 100%; margin-top: 15px; }
+
+        .rank-badge { padding: 3px 10px; border-radius: 12px; font-weight: bold; color: white; font-size: 14px;}
+        .rank-1 { background-color: #f1c40f; } .rank-2 { background-color: #95a5a6; } .rank-3 { background-color: #d35400; }
+        .rank-other { background-color: #3498db; }
+
+        .subject-box { display: inline-block; padding: 10px 20px; margin: 5px; border: 2px solid #ccc; border-radius: 8px; cursor: pointer; transition: 0.2s; font-weight: bold; color: #7f8c8d;}
+        .subject-box.mandatory { background-color: #ecf0f1; border-color: #bdc3c7; color: #2c3e50; cursor: not-allowed; }
+        .subject-box.selected { background-color: #e8f8f5; border-color: #27ae60; color: #27ae60; box-shadow: 0 2px 5px rgba(39, 174, 96, 0.3);}
+    </style>
+</head>
+<body>
+<div id="app" style="display: flex; width: 100%;">
+
+    <div class="sidebar">
+        <h2>🧑‍🎓 智能学习中心</h2>
+        <div class="menu-item" :class="{ active: activeMenu === 'profile' }" @click="switchMenu('profile')">👤 个人中心</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'score' }" @click="switchMenu('score')">📊 我的成绩与预测</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'classmates' }" @click="switchMenu('classmates')">📒 班级同学录</div>
+        <div v-if="isHighSchool" class="menu-item" :class="{ active: activeMenu === 'select_course' }" @click="switchMenu('select_course')">🎯 高中 3+1+2 选科大厅</div>
+        <div style="flex: 1;"></div>
+        <div class="menu-item" @click="logout" style="border-top: 1px solid #3498db; color: #ecf0f1;">🚪 安全退出</div>
+    </div>
+
+    <div v-if="showPredictModal" class="modal-overlay" @click.self="showPredictModal = false">
+        <div class="modal-box">
+            <h3 style="margin-top: 0; color: #8e44ad;">🚀 学习轨迹与预测：{{ currentPredictCourseName }}</h3>
+            <p style="color: #7f8c8d; font-size: 13px;">(注：缺考将作为 0 分计入预测算法体系)</p>
+            <div id="predictChart" class="chart-container"></div>
+            <button class="btn" style="background-color: #95a5a6; width: 100%; margin-top: 15px;" @click="showPredictModal = false">关闭大屏</button>
+        </div>
+    </div>
+
+    <div class="content">
+
+        <div v-if="activeMenu === 'select_course' && isHighSchool" class="card">
+            <h2 class="page-header">🎯 新高考 3+1+2 选科通道</h2>
+            <p style="color: #7f8c8d; font-size: 15px;">说明：语文、数学、英语 为国家必修。您需要从【物理、历史】中首选 1 科，再从【政治、地理、化学、生物】中再选 2 科，构成 6 科高考科目体系。</p>
+
+            <div v-if="courseList.filter(c => c.gradeId == myInfo.gradeId).length === 0" style="background: #fadbd8; color: #c0392b; padding: 15px; border-radius: 8px; margin-top: 15px; font-weight: bold;">
+                ⚠️ 智能诊断提示：系统未检测到您所在的【{{ getGradeName(myInfo.gradeId) }}】有任何课程！请联系教务管理员在“基础架构”中为该年级设立物理、历史等课程！
+            </div>
+
+            <div style="margin-top: 20px;">
+                <h3 style="color: #c0392b;">📕 国家必修科目 (不可更改)</h3>
+                <div class="subject-box mandatory">语文</div>
+                <div class="subject-box mandatory">数学</div>
+                <div class="subject-box mandatory">英语</div>
+            </div>
+
+            <div style="margin-top: 20px;">
+                <h3 style="color: #2980b9;">📘 首选科目 (2 选 1)</h3>
+                <div class="subject-box" :class="{ selected: selPhysicsHistory === c.id }"
+                     v-for="c in courseList.filter(crs => crs && crs.name && crs.gradeId == myInfo.gradeId && (crs.name.includes('物理') || crs.name.includes('历史')))"
+                     @click="selPhysicsHistory = c.id">
+                    {{ c.name }}
+                </div>
+            </div>
+
+            <div style="margin-top: 20px;">
+                <h3 style="color: #27ae60;">📗 再选科目 (4 选 2)</h3>
+                <div class="subject-box" :class="{ selected: selOthers.includes(c.id) }"
+                     v-for="c in courseList.filter(crs => crs && crs.name && crs.gradeId == myInfo.gradeId && (crs.name.includes('政治') || crs.name.includes('地理') || crs.name.includes('化学') || crs.name.includes('生物')))"
+                     @click="toggleOtherCourse(c.id)">
+                    {{ c.name }}
+                </div>
+            </div>
+
+            <div style="margin-top: 30px; padding: 15px; background: #fdfefe; border: 1px dashed #bdc3c7; border-radius: 8px;">
+                <button class="btn" style="background-color: #e67e22; width: 200px; font-size: 16px;" @click="submitCourseSelection">✅ 确认并提交选科</button>
+                <span style="margin-left: 15px; color: #7f8c8d;">(只有提交后，任课老师才能在打分列表里看到你！)</span>
+            </div>
+        </div>
+
+        <div class="card" v-if="activeMenu === 'select_course' && !isHighSchool">
+            <h2 class="page-header">🎯 选科大厅</h2>
+            <div style="text-align: center; padding: 50px 20px;">
+                <h3 style="color: #e74c3c;">🎓 您当前所在的学段（初中）暂未开启走班选科功能！</h3>
+                <p style="color: #7f8c8d; font-size: 16px;">请前往“我的成绩与预测”查看您的各项学科成绩，专注于基础课程的学习。</p>
+                <button class="btn" style="background-color: #3498db; margin-top: 20px;" @click="activeMenu = 'score'">👉 前往查看成绩</button>
+            </div>
+        </div>
+
+        <div v-if="activeMenu === 'profile'" class="card" style="max-width: 500px; margin: 0 auto;">
+            <h2 class="page-header">👤 个人信息核对与修改</h2>
+            <div style="background-color: #fff3e0; padding: 15px; border-radius: 8px; margin-bottom: 20px; font-weight: bold; color: #d35400;">
+                🏫 我的班级：{{ getGradeName(myInfo.gradeId) }}{{ getClassName(myInfo.classId) }}
+            </div>
+            <label>登录账号 (不可修改):</label>
+            <input type="text" v-model="myInfo.username" disabled style="background-color: #eee;">
+            <label>真实姓名:</label>
+            <input type="text" v-model="myInfo.realName">
+            <label>联系手机号:</label>
+            <input type="text" v-model="myInfo.phone" placeholder="用于同学录展示">
+            <label>登录密码:</label>
+            <input type="password" v-model="myInfo.password" placeholder="如需修改密码请直接在此处输入">
+            <button class="btn" style="background-color: #27ae60; width: 100%; margin-top: 15px;" @click="saveMyInfo">💾 提交修改</button>
+        </div>
+
+        <div v-if="activeMenu === 'score'" class="card">
+            <h2 class="page-header">📊 我的历次成绩与多维排名榜</h2>
+
+            <div v-if="enrichedScores.length === 0" style="text-align: center; color: #95a5a6; margin-top: 50px;">
+                <h3>暂无考试记录，请耐心等待老师批阅哦~</h3>
+            </div>
+
+            <table v-if="enrichedScores.length > 0">
+                <tr><th>考试全称</th><th>考试类别</th><th>科目</th><th>我的得分</th><th>🎯 班级单科排名</th><th>🏆 年级总分排名</th><th>高阶操作</th></tr>
+                <tr v-for="sc in enrichedScores" :key="sc.id">
+                    <td><strong style="color: #2c3e50;">{{ sc.examName }}</strong></td>
+                    <td><span style="background-color: #e74c3c; color: white; padding: 2px 8px; border-radius: 10px; font-size: 12px;">{{ sc.examType }}</span></td>
+                    <td><strong style="color: #8e44ad;">{{ sc.courseName }}</strong></td>
+                    <td>
+                        <strong v-if="sc.scoreValue === -1" style="color: #c0392b; font-size: 18px; border-bottom: 2px solid #c0392b;">🚫 缺考 (0分)</strong>
+                        <strong v-else :style="{ color: sc.scoreValue >= 60 ? '#27ae60' : '#e74c3c', fontSize: '18px' }">{{ sc.scoreValue }} 分</strong>
+                    </td>
+                    <td><span :class="getRankBadgeClass(sc.classRank)">第 {{ sc.classRank }} 名</span></td>
+                    <td><span :class="getRankBadgeClass(sc.gradeRank)">第 {{ sc.gradeRank }} 名</span></td>
+                    <td>
+                        <button class="btn" style="background-color: #3498db;" @click="openPredictModal(sc.courseId, sc.courseName)">🔮 趋势与预测</button>
+                    </td>
+                </tr>
+            </table>
+        </div>
+
+        <div v-if="activeMenu === 'classmates'" class="card">
+            <h2 class="page-header">📒 班级同学录 (共 {{ myClassmates.length }} 人)</h2>
+            <table>
+                <tr><th>姓名</th><th>联系电话 (手机号)</th></tr>
+                <tr v-for="stu in myClassmates" :key="stu.id">
+                    <td><strong style="color: #2c3e50; font-size: 16px;">{{ stu.realName }} <span v-if="stu.id === myInfo.id" style="color: #e74c3c; font-size:12px;">(我)</span></strong></td>
+                    <td style="font-size: 16px; color: #16a085; font-family: monospace;">{{ stu.phone || '同学很低调，暂未留手机号' }}</td>
+                </tr>
+            </table>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    const { createApp, ref, computed, onMounted, nextTick } = Vue;
+
+    createApp({
+        setup() {
+            // 修改3：默认打开成绩面板，不再默认打开选科（解决初中生白屏问题）
+            const activeMenu = ref('score');
+            const myUsername = localStorage.getItem('studentUsername');
+            const myInfo = ref({});
+
+            const studentList = ref([]); const gradeList = ref([]); const classList = ref([]);
+            const courseList = ref([]); const examList = ref([]); const scoreList = ref([]);
+
+            const myScoresRaw = ref([]);
+            const enrichedScores = ref([]);
+
+            const selPhysicsHistory = ref('');
+            const selOthers = ref([]);
+
+            const showPredictModal = ref(false);
+            const currentPredictCourseName = ref('');
+
+            const loadAllData = async () => {
+                if(!myUsername) { alert('请先登录！'); window.location.href='/login.html'; return; }
+                const infoRes = await fetch('/student/myInfo?username=' + myUsername);
+                myInfo.value = await infoRes.json();
+
+                fetch('/students').then(r=>r.json()).then(d=>studentList.value = d);
+                fetch('/grades').then(r=>r.json()).then(d=>gradeList.value = d);
+                fetch('/classes').then(r=>r.json()).then(d=>classList.value = d);
+                fetch('/exams').then(r=>r.json()).then(d=>examList.value = d);
+
+                fetch('/courses').then(r=>r.json()).then(d=>{
+                    courseList.value = d || [];
+
+                    if(myInfo.value.selectedCourses) {
+                        try {
+                            const selArr = myInfo.value.selectedCourses.split(',').filter(x => x).map(Number);
+                            selArr.forEach(cId => {
+                                const c = courseList.value.find(x => x.id === cId);
+                                if(c && c.name) {
+                                    if(c.name.includes('物理') || c.name.includes('历史')) selPhysicsHistory.value = c.id;
+                                    if(c.name.includes('政治') || c.name.includes('地理') || c.name.includes('化学') || c.name.includes('生物')) selOthers.value.push(c.id);
+                                }
+                            });
+                        } catch(e) {
+                            console.error("选科回显解析失败，已拦截崩溃：", e);
+                        }
+                    }
+                }).catch(e => console.error("课程数据获取失败！"));
+
+                fetch('/scores').then(r=>r.json()).then(d=>{
+                    scoreList.value = d || [];
+                    myScoresRaw.value = scoreList.value.filter(s => s.studentId === myInfo.value.id);
+                    calculateMyRanks();
+                });
+            };
+
+            // 判断当前登录学生是否为高中生 (保留这个，非常完美)
+            const isHighSchool = computed(() => {
+                if (!myInfo.value || !myInfo.value.gradeId) return false;
+                const grade = gradeList.value.find(g => g.id === myInfo.value.gradeId);
+                return grade ? grade.name.includes('高') : false;
+            });
+
+            onMounted(() => { loadAllData(); });
+
+            const getGradeName = (id) => { const g = gradeList.value.find(i => i.id === id); return g ? g.name : ''; };
+            const getClassName = (id) => { const c = classList.value.find(i => i.id === id); return c ? c.name : ''; };
+
+            // 修改4：删除了这里重复声明的 isHighSchool，这是之前导致页面崩溃死机的罪魁祸首！
+
+            const toggleOtherCourse = (cId) => {
+                if(selOthers.value.includes(cId)) {
+                    selOthers.value = selOthers.value.filter(id => id !== cId);
+                } else {
+                    if(selOthers.value.length >= 2) {
+                        alert('再选科目最多只能选择 2 门！请先取消其他科目！');
+                    } else {
+                        selOthers.value.push(cId);
+                    }
+                }
+            };
+
+            const submitCourseSelection = () => {
+                if(!selPhysicsHistory.value) { alert('请从 物理/历史 中选择 1 科作为首选！'); return; }
+                if(selOthers.value.length !== 2) { alert('请从 政/地/化/生 中选择 2 科作为再选！'); return; }
+
+                const finalIds = [selPhysicsHistory.value, ...selOthers.value].join(',');
+                myInfo.value.selectedCourses = finalIds;
+
+                saveMyInfo();
+                alert('🎯 恭喜！你的 3+1+2 选科信息已牢牢烙印在系统中！各科老师现在可以为你打分了！');
+            };
+
+            const getRankBadgeClass = (rank) => {
+                if(rank === 1) return 'rank-badge rank-1';
+                if(rank === 2) return 'rank-badge rank-2';
+                if(rank === 3) return 'rank-badge rank-3';
+                return 'rank-badge rank-other';
+            };
+
+            const myClassmates = computed(() => {
+                if(!myInfo.value.classId) return [];
+                return studentList.value.filter(s => s.classId === myInfo.value.classId);
+            });
+
+            const switchMenu = (m) => { activeMenu.value = m; };
+            const logout = () => { localStorage.removeItem('studentUsername'); window.location.href = '/login.html'; };
+
+            const saveMyInfo = () => {
+                fetch('/student/updateInfo', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(myInfo.value) })
+                    .then(r=>r.text()).then(res=>{ alert(res); loadAllData(); });
+            };
+
+            const calculateMyRanks = () => {
+                if (myScoresRaw.value.length === 0 || studentList.value.length === 0) return;
+                const myGradeId = myInfo.value.gradeId;
+                const myClassId = myInfo.value.classId;
+
+                const gradeStuIds = studentList.value.filter(s => s.gradeId === myGradeId).map(s => s.id);
+                const classStuIds = studentList.value.filter(s => s.classId === myClassId).map(s => s.id);
+
+                const finalData = myScoresRaw.value.map(sc => {
+                    const exam = examList.value.find(e => e.id === sc.examId);
+                    const course = courseList.value.find(c => c.id === sc.courseId);
+                    const examTypeMap = { 1: '期中', 2: '期末', 3: '月考', 4: '中考模拟', 5: '高考模拟' };
+
+                    const myRealScore = sc.scoreValue === -1 ? 0 : sc.scoreValue;
+                    const classSubScores = scoreList.value
+                        .filter(s => s.examId === sc.examId && s.courseId === sc.courseId && classStuIds.includes(s.studentId))
+                        .map(s => s.scoreValue === -1 ? 0 : s.scoreValue).sort((a, b) => b - a);
+
+                    const myClassRank = classSubScores.indexOf(myRealScore) + 1;
+
+                    let gradeTotals = {};
+                    scoreList.value.forEach(s => {
+                        if (s.examId === sc.examId && gradeStuIds.includes(s.studentId)) {
+                            const val = s.scoreValue === -1 ? 0 : s.scoreValue;
+                            gradeTotals[s.studentId] = (gradeTotals[s.studentId] || 0) + val;
+                        }
+                    });
+                    const myTotalScore = gradeTotals[myInfo.value.id] || 0;
+                    const allTotalsSorted = Object.values(gradeTotals).sort((a, b) => b - a);
+                    const myGradeRank = allTotalsSorted.indexOf(myTotalScore) + 1;
+
+                    return { ...sc, examName: exam ? exam.name : '未知', examType: exam ? (examTypeMap[exam.type] || '其他') : '未知', courseName: course ? course.name : '未知', classRank: myClassRank, gradeRank: myGradeRank };
+                });
+
+                enrichedScores.value = finalData.sort((a, b) => a.examId - b.examId);
+            };
+
+            const openPredictModal = (courseId, courseName) => {
+                currentPredictCourseName.value = courseName;
+                showPredictModal.value = true;
+                nextTick(() => {
+                    const history = myScoresRaw.value.filter(s => s.courseId === courseId).sort((a,b) => a.examId - b.examId);
+                    let xData = history.map(h => { const e = examList.value.find(ex => ex.id === h.examId); return e ? e.name : '考试'; });
+                    let yData = history.map(h => h.scoreValue === -1 ? 0 : h.scoreValue);
+
+                    if(history.length > 1) {
+                        xData.push('🔮 AI 预测下次得分');
+                        let totalDelta = 0;
+                        for(let i=1; i<history.length; i++) {
+                            const valCur = history[i].scoreValue === -1 ? 0 : history[i].scoreValue;
+                            const valPrev = history[i-1].scoreValue === -1 ? 0 : history[i-1].scoreValue;
+                            totalDelta += (valCur - valPrev);
+                        }
+                        const avgStep = totalDelta / (history.length - 1);
+                        const lastVal = history[history.length-1].scoreValue === -1 ? 0 : history[history.length-1].scoreValue;
+                        let nextScore = lastVal + avgStep;
+                        nextScore = Math.min(100, Math.max(0, nextScore));
+                        yData.push(nextScore.toFixed(1));
+                    }
+
+                    const chart = echarts.init(document.getElementById('predictChart'));
+                    chart.setOption({
+                        tooltip: { trigger: 'axis' }, xAxis: { type: 'category', data: xData, axisLabel: { interval: 0, fontSize: 13 } }, yAxis: { type: 'value', min: 0 },
+                        series: [{ data: yData, type: 'line', smooth: true, symbolSize: 10, label: { show: true, position: 'top', fontSize: 16, fontWeight: 'bold' }, itemStyle: { color: '#8e44ad' }, lineStyle: { width: 4 } }]
+                    });
+                });
+            };
+
+            return {
+                courseList, gradeList, classList, examList, studentList, scoreList,
+                activeMenu, myInfo, myClassmates, enrichedScores, showPredictModal, currentPredictCourseName, selPhysicsHistory, selOthers,
+                isHighSchool, toggleOtherCourse, submitCourseSelection,
+                getGradeName, getClassName, getRankBadgeClass, switchMenu, logout, saveMyInfo, openPredictModal
+            }
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>

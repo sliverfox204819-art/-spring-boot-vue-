@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>超级管理员控制台 - 教务大管家</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body { font-family: '微软雅黑', sans-serif; background-color: #f4f7f6; margin: 0; display: flex; height: 100vh; overflow: hidden;}
+        .sidebar { width: 220px; background-color: #2c3e50; color: white; padding-top: 20px; display: flex; flex-direction: column; }
+        .sidebar h2 { text-align: center; font-size: 20px; margin-bottom: 30px; color: #18bc9c; }
+        .menu-item { padding: 15px 20px; cursor: pointer; transition: 0.3s; font-size: 16px; border-left: 5px solid transparent; }
+        .menu-item:hover { background-color: #34495e; }
+        .menu-item.active { background-color: #18bc9c; border-left-color: #fff; font-weight: bold;}
+        .content { flex: 1; padding: 20px; overflow-y: auto; box-sizing: border-box;}
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        h2.page-header { border-bottom: 2px solid #18bc9c; padding-bottom: 10px; margin-top: 0; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; background-color: #fff; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: center; }
+        th { background-color: #18bc9c; color: white; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+
+        .crud-container { display: flex; gap: 20px; }
+        .form-section { width: 320px; }
+        .table-section { flex: 1; }
+
+        input, select, textarea { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-family: inherit;}
+        .btn { padding: 10px; border: none; border-radius: 4px; cursor: pointer; font-size: 16px; color: white; transition: 0.2s; font-weight: bold;}
+        .btn:hover { opacity: 0.8; }
+        .btn-add { background-color: #3498db; width: 100%; margin-top: 10px;}
+        .btn-save { background-color: #f39c12; width: 100%; margin-top: 10px;}
+        .btn-edit { background-color: #f39c12; padding: 5px 10px; font-size: 14px; margin-right: 5px;}
+        .btn-del { background-color: #e74c3c; padding: 5px 10px; font-size: 14px;}
+        .btn-cancel { background-color: #95a5a6; width: 100%; margin-top: 10px; font-size: 14px;}
+        .grid-container { display: flex; gap: 20px; }
+        .grid-item { flex: 1; }
+
+        .chart-box { height: 400px; width: 100%; background-color: #fafafa; border-radius: 8px; border: 1px solid #eee; padding: 15px; box-sizing: border-box;}
+    </style>
+</head>
+<body>
+<div id="app" style="display: flex; width: 100%;">
+
+    <div class="sidebar">
+        <h2>👨‍💻 教务总管后台</h2>
+        <div class="menu-item" :class="{ active: activeMenu === 'dataBoard' }" @click="switchMenu('dataBoard')">📊 年级数据分析大屏</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'student' }" @click="switchMenu('student')">🎓 学生管理</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'teacher' }" @click="switchMenu('teacher')">👨‍🏫 教师管理</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'infrastructure' }" @click="switchMenu('infrastructure')">🏢 基础架构建设</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'schedule' }" @click="switchMenu('schedule')">📅 智能排课指派</div>
+        <div class="menu-item" :class="{ active: activeMenu === 'exam' }" @click="switchMenu('exam')">📝 统考任务发布</div>
+        <div style="flex: 1;"></div>
+        <div class="menu-item" @click="logout" style="border-top: 1px solid #34495e;">🚪 退出登录</div>
+    </div>
+
+    <div class="content">
+
+        <div v-if="activeMenu === 'dataBoard'" class="card">
+            <h2 class="page-header">📈 年级成绩深度分析大屏</h2>
+            <p style="color: #7f8c8d;">请选择要分析的年级，系统将自动生成该年级的科目平均分对比与总平均分。</p>
+            <div style="margin-bottom: 20px; background: #ecf0f1; padding: 15px; border-radius: 8px;">
+                <label style="font-weight: bold; margin-right: 10px;">📊 切换分析年级：</label>
+                <select v-model="dashboardGradeId" @change="drawAdminBarChart" style="width: 250px; display: inline-block;">
+                    <option value="">-- 请选择要查看的年级 --</option>
+                    <option v-for="g in gradeList" :key="g.id" :value="g.id">{{ g.name }}</option>
+                </select>
+                <span v-if="dashboardGradeId" style="margin-left: 30px; font-size: 18px;">
+                    🎯 该年级总平均分: <strong style="color: #e74c3c; font-size: 24px;">{{ currentGradeAvgScore }}</strong> 分
+                </span>
+            </div>
+            <div v-show="dashboardGradeId" id="adminBarChart" class="chart-box"></div>
+            <div v-show="!dashboardGradeId" style="text-align: center; color: #95a5a6; padding: 50px 0;">
+                <h3>👈 请在上方选择一个年级以开启数据分析大屏</h3>
+            </div>
+        </div>
+
+        <div v-if="activeMenu === 'student'" class="card">
+            <h2 class="page-header">🎓 学生花名册管理</h2>
+            <div class="crud-container">
+                <div class="form-section card" style="box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                    <h3 style="text-align: center; color: #333; margin-top: 0;">{{ isEditMode_S ? '✏️ 修改信息' : '➕ 录入新学生' }}</h3>
+                    <input type="text" v-model="stuForm.realName" placeholder="真实姓名 (如: 张三)">
+                    <input type="text" v-model="stuForm.username" placeholder="登录账号 (必须以 stu 开头, 留空则自动生成)">
+                    <input type="password" v-model="stuForm.password" placeholder="登录密码">
+                    <select v-model="stuForm.gradeId" @change="stuForm.classId = ''">
+                        <option value="">-- 请选择年级 --</option>
+                        <option v-for="g in gradeList" :key="g.id" :value="g.id">{{ g.name }}</option>
+                    </select>
+                    <select v-model="stuForm.classId">
+                        <option value="">-- 请选择班级 --</option>
+                        <option v-for="c in getClassesByGrade(stuForm.gradeId)" :key="c.id" :value="c.id">{{ c.name }}</option>
+                    </select>
+                    <button v-if="!isEditMode_S" class="btn btn-add" @click="addStudent">马上录入数据库</button>
+                    <div v-else>
+                        <button class="btn btn-save" @click="saveStudent">保存修改</button>
+                        <button class="btn btn-cancel" @click="cancelEditStudent">取消</button>
+                    </div>
+
+                    <div v-if="!isEditMode_S" style="margin-top: 25px; border-top: 2px dashed #bdc3c7; padding-top: 15px;">
+                        <h3 style="text-align: center; color: #8e44ad; margin-top: 0;">🚀 批量顺延生成学生</h3>
+                        <p style="font-size: 12px; color: #e74c3c; text-align: center; margin: 5px 0;">💡 导出前请务必先在下方选择年级和班级</p>
+                        <button class="btn" style="background-color: #16a085; width: 100%; margin-bottom: 10px;" @click="exportClassAccounts">📥 导出选中班级账号 (Excel)</button>
+                        <div style="display: flex; gap: 5px; margin-bottom: 10px;">
+                            <select v-model="batchGradeId_S" @change="batchClassId_S = ''">
+                                <option value="">- 选年级 -</option>
+                                <option v-for="g in gradeList" :key="g.id" :value="g.id">{{ g.name }}</option>
+                            </select>
+                            <select v-model="batchClassId_S">
+                                <option value="">- 选班级 -</option>
+                                <option v-for="c in getClassesByGrade(batchGradeId_S)" :key="c.id" :value="c.id">{{ c.name }}</option>
+                            </select>
+                        </div>
+                        <textarea v-model="batchNames_S" placeholder="输入姓名，英文逗号分隔" style="height: 60px;"></textarea>
+                        <button class="btn" style="background-color: #8e44ad; width: 100%;" @click="batchAddStudents">⚡ 一键批量顺延分配账号</button>
+                    </div>
+                </div>
+
+                <div class="table-section">
+                    <div style="margin-bottom: 15px; background: #ecf0f1; padding: 15px; border-radius: 8px; display: flex; gap: 10px; align-items: center;">
+                        <span style="font-weight: bold; color: #2c3e50;">🔍 按班级查看：</span>
+                        <select v-model="viewGradeId_S" @change="viewClassId_S = ''" style="width: 150px; margin: 0;">
+                            <option value="">- 所有年级 -</option>
+                            <option v-for="g in gradeList" :key="g.id" :value="g.id">{{ g.name }}</option>
+                        </select>
+                        <select v-model="viewClassId_S" style="width: 150px; margin: 0;">
+                            <option value="">- 所有班级 -</option>
+                            <option v-for="c in getClassesByGrade(viewGradeId_S)" :key="c.id" :value="c.id">{{ c.name }}</option>
+                        </select>
+                        <span style="color: #7f8c8d; font-size: 14px; margin-left: auto;">当前列表共: <strong>{{ filteredStudentList.length }}</strong> 人</span>
+                    </div>
+
+                    <table v-if="filteredStudentList.length > 0">
+                        <tr><th>班内座号</th><th>姓名</th><th>登录账号(学号)</th><th>所属班级</th><th>操作</th></tr>
+                        <tr v-for="stu in filteredStudentList" :key="stu.id">
+                            <td><span style="background-color: #34495e; color: white; padding: 3px 10px; border-radius: 12px; font-weight: bold;">{{ getClassRollNumber(stu) }} 号</span></td>
+                            <td><strong>{{ stu.realName }}</strong></td>
+                            <td>{{ stu.username }}</td>
+                            <td style="color: #3498db; font-weight: bold; font-size: 16px;">{{ getGradeName(stu.gradeId) }}{{ getClassName(stu.classId) }}</td>
+                            <td>
+                                <button class="btn btn-edit" @click="editStudent(stu)">修改</button>
+                                <button class="btn btn-del" @click="deleteStudent(stu.id)">删除</button>
+                            </td>
+                        </tr>
+                    </table>
+
+                    <div v-if="filteredStudentList.length === 0" style="text-align: center; color: #95a5a6; padding: 40px 0; background: #fff; border-radius: 8px; margin-top: 10px;">
+                        <h3>🤷‍♂️ 暂无符合条件的学生数据</h3>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div v-if="activeMenu === 'teacher'" class="card">
+            <h2 class="page-header">👨‍🏫 教师队伍管理</h2>
+            <div class="crud-container">
+                <div class="form-section card" style="box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                    <h3 style="text-align: center; color: #333; margin-top: 0;">{{ isEditMode_T ? '✏️ 修改教师' : '➕ 录入新教师' }}</h3>
+                    <input type="text" v-model="teaForm.realName" placeholder="教师姓名 (如: 王老师)">
+                    <input type="text" v-model="teaForm.username" placeholder="登录账号 (必须以 tea 开头, 如: tea001)">
+                    <input type="password" v-model="teaForm.password" placeholder="登录密码">
+                    <button v-if="!isEditMode_T" class="btn btn-add" style="background-color: #27ae60;" @click="addTeacher">录入教师档案</button>
+                    <div v-else>
+                        <button class="btn btn-save" @click="saveTeacher">保存修改</button>
+                        <button class="btn btn-cancel" @click="cancelEditTeacher">取消</button>
+                    </div>
+                </div>
+                <div class="table-section">
+                    <table>
+                        <tr><th>教职工编号</th><th>姓名</th><th>系统账号</th><th>操作</th></tr>
+                        <tr v-for="tea in teacherList" :key="tea.id">
+                            <td>TEA-{{ tea.id }}</td><td><strong style="color: #27ae60;">{{ tea.realName }}</strong></td><td>{{ tea.username }}</td>
+                            <td>
+                                <button class="btn btn-edit" @click="editTeacher(tea)">修改</button>
+                                <button class="btn btn-del" @click="deleteTeacher(tea.id)">辞退</button>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div v-if="activeMenu === 'infrastructure'" class="card">
+            <h2 class="page-header">🏢 基础架构建设 (年级 / 班级 / 课程)</h2>
+            <div class="grid-container">
+                <div class="grid-item card" style="background-color: #fff3e0;">
+                    <h3>📚 年级(届数)管理</h3>
+                    <input type="text" v-model="newGrade.name" placeholder="设立新年级 (如: 2026级初一)">
+                    <button class="btn btn-add" style="background-color: #e67e22;" @click="addGrade">确认设立</button>
+                    <hr>
+                    <table><tr><th>年级全称</th><th>危险操作管理</th></tr>
+                        <tr v-for="g in gradeList" :key="g.id">
+                            <td>
+                                <input v-if="g.isEditing" type="text" v-model="g.editName" style="padding: 5px; margin: 0; width: 100px;">
+                                <strong v-else style="color:#e67e22;">{{g.name}}</strong>
+                            </td>
+                            <td>
+                                <button v-if="g.isEditing" class="btn btn-save" style="padding: 5px; width: auto; margin:0;" @click="saveGrade(g)">保存</button>
+                                <div v-else style="display: flex; gap: 4px; justify-content: center; flex-wrap: wrap;">
+                                    <button class="btn btn-edit" style="padding: 4px 6px;" @click="editGrade(g)">改名</button>
+                                    <button class="btn btn-del" style="background-color: #d35400; padding: 4px 6px;" @click="clearGradeClasses(g.id, g.name)">清空</button>
+                                    <button class="btn btn-del" style="background-color: #c0392b; padding: 4px 6px;" @click="deleteGrade(g.id, g.name)">删年级</button>
+                                </div>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="grid-item card" style="background-color: #f8f9fa;">
+                    <h3>🏫 开设新班级</h3>
+                    <select v-model="newClass.gradeId"><option value="">- 选择所属年级 -</option><option v-for="g in gradeList" :value="g.id">{{ g.name }}</option></select>
+                    <input type="text" v-model="newClass.name" placeholder="输入班级名称 (如: 1班)">
+                    <button class="btn btn-add" @click="addClass">确认建班</button>
+                    <hr>
+                    <table><tr><th>班级全称</th><th>操作</th></tr>
+                        <tr v-for="c in classList">
+                            <td><strong style="color:#3498db;">{{ getGradeName(c.gradeId) }}{{c.name}}</strong></td>
+                            <td><button class="btn btn-del" style="padding: 4px 8px;" @click="deleteClass(c.id)">删除</button></td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="grid-item card" style="background-color: #f8f9fa;">
+                    <h3>📝 设立新课程</h3>
+                    <select v-model="newCourse.gradeId"><option value="">- 选择所属年级 -</option><option v-for="g in gradeList" :value="g.id">{{ g.name }}</option></select>
+                    <input type="text" v-model="newCourse.name" placeholder="输入课程名称 (如: 语文)">
+                    <button class="btn btn-add" style="background-color: #9b59b6;" @click="addCourse">确认设课</button>
+                    <hr>
+                    <table><tr><th>专属课程</th><th>操作</th></tr>
+                        <tr v-for="crs in courseList">
+                            <td><strong style="color:#9b59b6;">[{{ getGradeName(crs.gradeId) }}] {{crs.name}}</strong></td>
+                            <td><button class="btn btn-del" style="padding: 4px 8px;" @click="deleteCourse(crs.id)">删除</button></td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div v-if="activeMenu === 'schedule'" class="card">
+            <h2 class="page-header">📅 智能排课指派 (为班级绑定/修改授课教师)</h2>
+            <div style="display: flex; gap: 15px; background-color: #ecf0f1; padding: 20px; border-radius: 8px; align-items: center; margin-bottom: 20px;">
+                <select v-model="scheduleForm.classId" style="flex: 1;">
+                    <option value="">1. 请选择目标班级</option>
+                    <option v-for="c in classList" :value="c.id">{{ getGradeName(c.gradeId) }}{{ c.name }}</option>
+                </select>
+                <span style="font-size: 20px;">➕</span>
+                <select v-model="scheduleForm.courseId" style="flex: 1;">
+                    <option value="">2. 请选择教授课程</option>
+                    <option v-for="crs in courseList" :value="crs.id">[{{ getGradeName(crs.gradeId) }}] {{ crs.name }}</option>
+                </select>
+                <span style="font-size: 20px;">👉</span>
+                <select v-model="scheduleForm.teacherId" style="flex: 1;">
+                    <option value="">3. 指派授课教师</option>
+                    <option v-for="tea in teacherList" :value="tea.id">{{ tea.realName }}</option>
+                </select>
+                <button class="btn btn-add" style="margin-top: 0; width: 150px;" @click="assignTeacher">✅ 确认排课</button>
+            </div>
+
+            <h3 style="border-left: 4px solid #18bc9c; padding-left: 10px;">📄 当前全校排课一览表</h3>
+            <table>
+                <tr><th>排课编号</th><th>授课班级</th><th>教授课程</th><th>负责教师</th><th>操作</th></tr>
+                <tr v-for="sch in scheduleList" :key="sch.id">
+                    <td>#{{ sch.id }}</td>
+                    <td><strong style="color:#3498db;">{{ getGradeNameByClass(sch.classId) }}{{ getClassName(sch.classId) }}</strong></td>
+                    <td><strong style="color:#9b59b6;">{{ getCourseName(sch.courseId) }}</strong></td>
+                    <td><strong style="color:#27ae60; font-size: 16px;">{{ getTeacherName(sch.teacherId) }}</strong></td>
+                    <td><button class="btn btn-del" @click="deleteSchedule(sch.id)">❌ 解绑教师</button></td>
+                </tr>
+            </table>
+        </div>
+
+        <div v-if="activeMenu === 'exam'" class="card">
+            <h2 class="page-header">📝 全局统考任务发布</h2>
+            <div class="crud-container">
+                <div class="form-section card" style="background-color: #fff3e0;">
+                    <h3 style="color: #d35400; margin-top: 0;">发布新考试</h3>
+                    <select v-model="newExam.gradeId">
+                        <option value="">- 参与统考的年级 -</option>
+                        <option v-for="g in gradeList" :value="g.id">{{ g.name }}</option>
+                    </select>
+                    <select v-model="newExam.type">
+                        <option value="">- 请选择考试类型 -</option>
+                        <option value="1">期中考试</option>
+                        <option value="2">期末考试</option>
+                        <option value="3">每月月考</option>
+                        <option value="4">中考模拟考</option>
+                        <option value="5">高考模拟考</option>
+                    </select>
+                    <input type="text" v-model="newExam.name" placeholder="简写名称即可 (如: 第二学期期末)">
+                    <button class="btn btn-add" style="background-color: #e67e22;" @click="addExam">🚀 立即发布快照</button>
+                </div>
+                <div class="table-section">
+                    <table>
+                        <tr><th>考试编号</th><th>历史定格统考全称</th><th>考试类型</th><th>操作</th></tr>
+                        <tr v-for="exam in examList" :key="exam.id">
+                            <td>EX-{{ exam.id }}</td>
+                            <td><strong style="color: #e67e22; font-size: 16px;">{{ exam.name }}</strong></td>
+                            <td><span style="background-color: #e74c3c; color: white; padding: 2px 8px; border-radius: 10px; font-size: 12px;">{{ getExamTypeName(exam.type) }}</span></td>
+                            <td><button class="btn btn-del" style="padding: 4px 8px;" @click="deleteExam(exam.id)">删除</button></td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    const { createApp, ref, computed, onMounted, nextTick } = Vue;
+
+    createApp({
+        setup() {
+            const activeMenu = ref('student');
+
+            const studentList = ref([]); const teacherList = ref([]); const gradeList = ref([]);
+            const classList = ref([]); const courseList = ref([]); const examList = ref([]);
+            const scheduleList = ref([]); const scoreList = ref([]);
+
+            // 【核心修改 1】：确保这里拥有所有最新字段，防止新增报错
+            const stuForm = ref({ realName: '', username: '', password: '', classId: '', gradeId: '', phone: '', selectedCourses: '' });
+            const isEditMode_S = ref(false);
+            const batchNames_S = ref(''); const batchClassId_S = ref(''); const batchGradeId_S = ref('');
+
+            // 用于控制右侧表格显示的筛选条件
+            const viewGradeId_S = ref('');
+            const viewClassId_S = ref('');
+
+            // 【超级引擎】：根据筛选条件自动过滤学生名单
+            const filteredStudentList = computed(() => {
+                return studentList.value.filter(stu => {
+                    const matchGrade = viewGradeId_S.value === '' || stu.gradeId === parseInt(viewGradeId_S.value);
+                    const matchClass = viewClassId_S.value === '' || stu.classId === parseInt(viewClassId_S.value);
+                    return matchGrade && matchClass;
+                });
+            });
+
+            const teaForm = ref({ realName: '', username: '', password: '' });
+            const isEditMode_T = ref(false);
+
+            const newGrade = ref({ name: '' }); const newClass = ref({ name: '', gradeId: '' }); const newCourse = ref({ name: '', gradeId: '' });
+            const scheduleForm = ref({ classId: '', courseId: '', teacherId: '' });
+            const newExam = ref({ name: '', gradeId: '', type: '' });
+
+            const dashboardGradeId = ref('');
+            const currentGradeAvgScore = ref('0.00');
+
+            const loadAllData = () => {
+                fetch('/students').then(r => r.json()).then(d => studentList.value = d);
+                fetch('/grades').then(r => r.json()).then(d => gradeList.value = d);
+                fetch('/classes').then(r => r.json()).then(d => classList.value = d);
+                fetch('/courses').then(r => r.json()).then(d => courseList.value = d);
+                fetch('/teachers').then(r => r.json()).then(d => teacherList.value = d);
+                fetch('/exams').then(r => r.json()).then(d => examList.value = d);
+                fetch('/schedules').then(r => r.json()).then(d => scheduleList.value = d);
+                fetch('/scores').then(r => r.json()).then(d => {
+                    scoreList.value = d;
+                    if(activeMenu.value === 'dataBoard' && dashboardGradeId.value) { nextTick(() => drawAdminBarChart()); }
+                });
+            };
+
+            onMounted(() => { loadAllData(); });
+
+            const getGradeName = (id) => { const g = gradeList.value.find(i => i.id === id); return g ? g.name : ''; };
+            const getClassName = (id) => { const c = classList.value.find(i => i.id === id); return c ? c.name : ''; };
+            const getGradeNameByClass = (classId) => { const c = classList.value.find(i => i.id === classId); return c ? getGradeName(c.gradeId) : ''; };
+            const getCourseName = (id) => { const c = courseList.value.find(i => i.id === id); return c ? c.name : ''; };
+            const getTeacherName = (id) => { const t = teacherList.value.find(i => i.id === id); return t ? t.realName : ''; };
+            const getExamTypeName = (type) => { const map = { 1: '期中考试', 2: '期末考试', 3: '每月月考', 4: '中考模拟考', 5: '高考模拟考' }; return map[type] || '其他考试'; };
+            const getClassesByGrade = (gradeId) => { if (!gradeId) return []; return classList.value.filter(c => c.gradeId === gradeId); };
+
+            const switchMenu = (menu) => {
+                activeMenu.value = menu;
+                if (menu === 'dataBoard' && dashboardGradeId.value) { nextTick(() => drawAdminBarChart()); }
+            };
+
+            const getClassRollNumber = (student) => {
+                const classStus = studentList.value.filter(s => s.classId === student.classId).sort((a,b) => a.id - b.id);
+                return classStus.findIndex(s => s.id === student.id) + 1;
+            };
+
+            // ================= 学生录入 =================
+            const addStudent = () => {
+                if(!stuForm.value.realName || !stuForm.value.classId || !stuForm.value.gradeId) {
+                    alert('请填写姓名，并选择好年级和班级！'); return;
+                }
+                if (stuForm.value.username && !stuForm.value.username.startsWith('stu')) {
+                    alert('❌ 规范拦截：学生账号必须以 stu 开头！(例如: stu001)'); return;
+                }
+                if (!stuForm.value.username) {
+                    let maxSeq = 0;
+                    const existStus = studentList.value.filter(s => s.classId === stuForm.value.classId);
+                    existStus.forEach(s => {
+                        const match = s.username.match(/S(\d+)$/);
+                        if(match) {
+                            const seq = parseInt(match[1]);
+                            if(seq > maxSeq) maxSeq = seq;
+                        }
+                    });
+                    const seqStr = (maxSeq + 1).toString().padStart(2, '0');
+                    stuForm.value.username = `stuG${stuForm.value.gradeId}C${stuForm.value.classId}S${seqStr}`;
+                }
+
+                fetch('/addStudent', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(stuForm.value) })
+                    .then(r=>r.text()).then(res=>{ alert(res); cancelEditStudent(); loadAllData(); });
+            };
+
+            const saveStudent = () => {
+                if (!stuForm.value.username.startsWith('stu')) {
+                    alert('❌ 规范拦截：学生账号必须以 stu 开头！'); return;
+                }
+                fetch('/updateStudent', { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(stuForm.value) })
+                    .then(r=>r.text()).then(res=>{ alert(res); cancelEditStudent(); loadAllData(); });
+            };
+
+            const batchAddStudents = () => {
+                if(!batchNames_S.value || !batchClassId_S.value || !batchGradeId_S.value) {
+                    alert('请选好年级、班级并输入姓名！'); return;
+                }
+                const targetClassId = parseInt(batchClassId_S.value);
+                const targetGradeId = parseInt(batchGradeId_S.value);
+
+                let maxSeq = 0;
+                const existStus = studentList.value.filter(s => s.classId === targetClassId);
+                existStus.forEach(s => {
+                    const match = s.username.match(/S(\d+)$/);
+                    if(match) { const seq = parseInt(match[1]); if(seq > maxSeq) maxSeq = seq; }
+                });
+
+                const arr = batchNames_S.value.split(',').map((name, i) => {
+                    const seqStr = (maxSeq + i + 1).toString().padStart(2, '0');
+                    return {
+                        realName: name.trim(),
+                        username: `stuG${targetGradeId}C${targetClassId}S${seqStr}`,
+                        password: '123456',
+                        classId: targetClassId,
+                        gradeId: targetGradeId,
+                        phone: '', // 【核心修改 3】：加入新字段避免批量插入时报错
+                        selectedCourses: ''
+                    };
+                });
+                fetch('/batchAddStudents', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(arr) })
+                    .then(r=>r.text()).then(res=>{ alert(res); batchNames_S.value=''; loadAllData(); });
+            };
+
+            const addTeacher = () => {
+                if (!teaForm.value.username || !teaForm.value.username.startsWith('tea')) {
+                    alert('❌ 规范拦截：教师账号必须以 tea 开头！(例如: tea001)'); return;
+                }
+                fetch('/addTeacher', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(teaForm.value) })
+                    .then(r=>r.text()).then(res=>{ alert(res); cancelEditTeacher(); loadAllData(); });
+            };
+
+            const saveTeacher = () => {
+                if (!teaForm.value.username.startsWith('tea')) {
+                    alert('❌ 规范拦截：教师账号必须以 tea 开头！'); return;
+                }
+                fetch('/updateTeacher', { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(teaForm.value) })
+                    .then(r=>r.text()).then(res=>{ alert(res); cancelEditTeacher(); loadAllData(); });
+            };
+
+            const exportClassAccounts = () => {
+                if(!batchGradeId_S.value || !batchClassId_S.value) {
+                    alert('💡 导出失败：请先在旁边的下拉框中，选择你要导出的【年级】和【班级】！');
+                    return;
+                }
+                const targetStudents = studentList.value.filter(s => s.gradeId === parseInt(batchGradeId_S.value) && s.classId === parseInt(batchClassId_S.value) );
+
+                if(targetStudents.length === 0) {
+                    alert('🤷‍♂️ 这个班级目前还没有学生，无法导出！');
+                    return;
+                }
+
+                let csvContent = "data:text/csv;charset=utf-8,\ufeff";
+                csvContent += "班内座号,所属班级,姓名,系统学号(登录账号),系统初始密码\n";
+                targetStudents.forEach(s => {
+                    csvContent += `${getClassRollNumber(s)},${getGradeName(s.gradeId)}${getClassName(s.classId)},${s.realName},${s.username},${s.password}\n`;
+                });
+                const encodedUri = encodeURI(csvContent);
+                const link = document.createElement("a");
+                link.setAttribute("href", encodedUri);
+                link.setAttribute("download", `${getGradeName(batchGradeId_S.value)}${getClassName(batchClassId_S.value)}_账号分配单.csv`);
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            };
+
+            // ================= 杂项逻辑 =================
+            const drawAdminBarChart = () => { if(!dashboardGradeId.value) return; const chart = echarts.init(document.getElementById('adminBarChart')); let courseDataMap = {}; let totalScore = 0; let totalCount = 0; scoreList.value.forEach(score => { const student = studentList.value.find(s => s.id === score.studentId); if(student && student.gradeId === dashboardGradeId.value) { const courseName = getCourseName(score.courseId); if(!courseDataMap[courseName]) courseDataMap[courseName] = { total: 0, count: 0 }; courseDataMap[courseName].total += score.scoreValue; courseDataMap[courseName].count++; totalScore += score.scoreValue; totalCount++; } }); currentGradeAvgScore.value = totalCount > 0 ? (totalScore / totalCount).toFixed(2) : '0.00'; let xData = []; let yData = []; for(let cName in courseDataMap) { xData.push(cName); yData.push((courseDataMap[cName].total / courseDataMap[cName].count).toFixed(2)); } chart.setOption({ title: { text: getGradeName(dashboardGradeId.value) + ' - 各科目平均分对比', left: 'center' }, tooltip: { trigger: 'axis' }, xAxis: { type: 'category', data: xData, axisLabel: { fontSize: 14 } }, yAxis: { type: 'value', name: '平均分' }, series: [{ data: yData, type: 'bar', barWidth: '40%', itemStyle: { color: '#3498db', borderRadius: [5, 5, 0, 0] }, label: { show: true, position: 'top', fontSize: 14, fontWeight: 'bold' } }] }); };
+            const addGrade = () => { fetch('/addGrade', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(newGrade.value)}).then(r=>r.text()).then(res=>{alert(res);newGrade.value.name='';loadAllData();}); };
+            const editGrade = (g) => { g.isEditing = true; g.editName = g.name; };
+            const saveGrade = (g) => { fetch('/updateGrade', {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id: g.id, name: g.editName})}).then(r=>r.text()).then(res=>{alert(res);loadAllData();}); };
+            const clearGradeClasses = (gradeId, gradeName) => { if(confirm(`⚠️ 高危确认：清空【${gradeName}】？`)) fetch('/clearClasses/' + gradeId, { method: 'DELETE' }).then(r => r.text()).then(res => { alert(res); loadAllData(); }); };
+            const deleteGrade = (gradeId, gradeName) => { if(confirm(`💥 毁灭性操作：彻底删除【${gradeName}】？`)) fetch('/deleteGrade/' + gradeId, { method: 'DELETE' }).then(r => r.text()).then(res => { alert(res); if(dashboardGradeId.value === gradeId) dashboardGradeId.value = ''; loadAllData(); }); };
+            const addClass = () => { if(!newClass.value.name||!newClass.value.gradeId) return; fetch('/addClass', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(newClass.value)}).then(r=>r.text()).then(res=>{alert(res);newClass.value={name:'',gradeId:''};loadAllData();}); };
+            const deleteClass = (id) => { if(confirm('确认删除该班级吗？')) fetch('/deleteClass/' + id, {method:'DELETE'}).then(r=>r.text()).then(res=>{alert(res);loadAllData();}); }
+            const addCourse = () => { if(!newCourse.value.name||!newCourse.value.gradeId) return; fetch('/addCourse', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(newCourse.value)}).then(r=>r.text()).then(res=>{alert(res);newCourse.value={name:'',gradeId:''};loadAllData();}); };
+            const deleteCourse = (id) => { if(confirm('确认删除该课程吗？')) fetch('/deleteCourse/' + id, {method:'DELETE'}).then(r=>r.text()).then(res=>{alert(res);loadAllData();}); }
+            const assignTeacher = () => { if(!scheduleForm.value.classId || !scheduleForm.value.courseId || !scheduleForm.value.teacherId) return; fetch('/assignTeacher', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(scheduleForm.value)}).then(r=>r.text()).then(res=>{alert(res);scheduleForm.value={classId:'',courseId:'',teacherId:''}; loadAllData();}); };
+            const deleteSchedule = (id) => { if(confirm('确定解绑吗？')) fetch('/deleteSchedule/' + id, {method:'DELETE'}).then(r=>r.text()).then(res=>{alert(res); loadAllData();}); }
+            const addExam = () => { if(!newExam.value.name || !newExam.value.gradeId || !newExam.value.type) return; const snapshotName = getGradeName(newExam.value.gradeId) + newExam.value.name; fetch('/addExam', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ ...newExam.value, name: snapshotName }) }).then(r=>r.text()).then(res=>{ alert(res); newExam.value={name:'',gradeId:'',type:''}; loadAllData(); }); };
+            const deleteExam = (id) => { if(confirm('⚠️ 确定删除这场考试吗？')) fetch('/deleteExam/' + id, {method:'DELETE'}).then(r=>r.text()).then(res=>{alert(res); loadAllData();}); }
+
+            const editStudent = (stu) => { isEditMode_S.value = true; stuForm.value = { ...stu }; };
+            // 【核心修改 2】：取消编辑时也带上所有的字段
+            const cancelEditStudent = () => { isEditMode_S.value = false; stuForm.value = { realName: '', username: '', password: '', classId: '', gradeId: '', phone: '', selectedCourses: '' }; };
+            const deleteStudent = (id) => { if(confirm('彻底删除该学生？')) fetch('/deleteStudent/'+id, {method:'DELETE'}).then(r=>r.text()).then(res=>{alert(res); loadAllData();}); };
+            const editTeacher = (tea) => { isEditMode_T.value = true; teaForm.value = { ...tea }; };
+            const cancelEditTeacher = () => { isEditMode_T.value = false; teaForm.value = { realName: '', username: '', password: '' }; };
+            const deleteTeacher = (id) => { if(confirm('辞退该教师？')) fetch('/deleteTeacher/'+id, {method:'DELETE'}).then(r=>r.text()).then(res=>{alert(res); loadAllData();}); };
+            const logout = () => { window.location.href = '/login.html'; };
+
+            return {
+                activeMenu, studentList, teacherList, gradeList, classList, courseList, examList, scheduleList, scoreList,
+                stuForm, isEditMode_S, batchNames_S, batchClassId_S, batchGradeId_S,
+                teaForm, isEditMode_T,
+                viewGradeId_S, viewClassId_S, filteredStudentList,
+                newGrade, newClass, newCourse, scheduleForm, newExam, dashboardGradeId, currentGradeAvgScore,
+                getGradeName, getClassName, getGradeNameByClass, getCourseName, getTeacherName, getExamTypeName, getClassesByGrade, switchMenu, logout,
+                addGrade, editGrade, saveGrade, clearGradeClasses, deleteGrade, deleteCourse, deleteClass,
+                getClassRollNumber,
+                addStudent, editStudent, saveStudent, cancelEditStudent, deleteStudent, batchAddStudents,
+                addTeacher, editTeacher, saveTeacher, cancelEditTeacher, deleteTeacher,
+                addClass, addCourse, assignTeacher, deleteSchedule, addExam, deleteExam,
+                exportClassAccounts, drawAdminBarChart
+            }
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>
